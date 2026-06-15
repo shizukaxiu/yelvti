@@ -1,0 +1,24 @@
+# 叶绿体 · Docker Compose 配置
+
+services:
+  backend:
+    build: .
+    container_name: yelvti-backend
+    ports:
+      - "5000:5000"
+    environment:
+      - FLASK_ENV=production
+      - FLASK_PORT=5000
+      - DATABASE_PATH=instance/zhiguan.db
+      # - API_TOKEN=your-secure-token-here
+      # - LLM_API_KEY=your-llm-api-key
+      # - LLM_BASE_URL=https://api.openai.com/v1
+      # - LLM_MODEL=gpt-4o-mini
+      # - SENIVERSE_KEY=your-seniverse-key
+    volumes:
+      # 持久化 SQLite 数据库
+      - ./backend/instance:/app/backend/instance
+      # 开发时挂载代码，生产环境可注释掉
+      - ./backend:/app/backend
+      - ./web:/app/web
+    restart: unless-stopped

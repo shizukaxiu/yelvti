@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="auto">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>植管 — 智能浇水决策</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Noto+Sans+SC:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=2">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+    <div class="ambient-bg">
+        <div class="gradient-orb orb-1"></div>
+        <div class="gradient-orb orb-2"></div>
+        <div class="gradient-orb orb-3"></div>
+        <div class="gradient-orb orb-4"></div>
+        <div class="gradient-orb orb-5"></div>
+    </div>
+
+    <button class="theme-toggle" id="themeToggle" aria-label="切换明暗主题">
+        <svg class="icon theme-icon-light" width="20" height="20"><use href="#icon-sun"/></svg>
+        <svg class="icon theme-icon-dark" width="20" height="20"><use href="#icon-moon"/></svg>
+    </button>
+
+    <div class="app">
+        <!-- ========== VIEW: Dashboard (首页) ========== -->
+        <div class="view" id="viewDashboard">
+            <header class="hero">
+                <div class="brand">
+                    <div class="brand-mark">
+                        <svg class="icon" width="32" height="32"><use href="#icon-plant"/></svg>
+                    </div>
+                    <div class="brand-text">
+                        <h1>植管</h1>
+                        <span class="brand-tagline">智能浇水决策系统</span>
+                    </div>
+                </div>
+                <div class="device-status-pill" id="deviceStatus">
+                    <span class="status-dot offline"></span>
+                    <span class="status-text">离线</span>
+                </div>
+            </header>
+
+            <!-- 浇水模式切换 -->
+            <section class="card mode-card">
+                <div class="mode-header">
+                    <span class="section-label">浇水模式</span>
+                    <div class="mode-toggle" id="modeToggle">
+                        <button class="mode-btn active" data-mode="auto">全自动浇水</button>
+                        <button class="mode-btn" data-mode="manual">手动浇水</button>
+                    </div>
+                </div>
+                <p class="mode-desc" id="modeDesc">系统将根据传感器数据自动判断是否需要浇水，无需人工干预</p>
+                <div class="manual-pump-inline" id="manualPumpInline" style="display:none;margin-top:12px;">
+                    <button class="btn-primary pump-btn" id="manualPumpInlineBtn">
+                        <svg class="icon" width="16" height="16"><use href="#icon-droplet"/></svg>
+                        立即浇水
+                    </button>
+                    <select id="manualPumpInlineDuration" class="form-select" style="margin-left:8px;width:auto;display:inline-block;">
+                        <option value="3">3 秒</option>
+                        <option value="5" selected>5 秒</option>
+                        <option value="10">10 秒</option>
+                        <option value="15">15 秒</option>
+                        <option value="20">20 秒</option>
+                    </select>
+                </div>
+            </section>
+
+            <!-- 当前植物摘要 -->
+            <section class="card plant-summary" id="plantSummaryCard">
+                <div class="plant-summary-main" id="plantSummaryMain" style="display:none">
+                    <div class="plant-avatar-large" id="dashPlantAvatar"></div>
+                    <div class="plant-summary-info">
+                        <div class="plant-name" id="dashPlantName">--</div>
+                        <div class="plant-tags" id="dashPlantTags"></div>
+                    </div>
+                    <button class="icon-btn" id="gotoPlantConfig" aria-label="配置植物">
+                        <svg class="icon" width="18" height="18"><use href="#icon-arrow-right"/></svg>
+                    </button>
+                </div>
+                <div class="plant-summary-empty" id="plantSummaryEmpty">
+                    <span>尚未选择植物</span>
+                    <button class="text-btn" id="gotoPlantConfigEmpty">去配置</button>
+                </div>
+            </section>
+
+            <!-- AI 浇水建议（核心） -->
+            <section class="card advice-card highlight" id="adviceCard">
+                <div class="card-header">
+                    <span class="card-icon">
+                        <svg class="icon" width="20" height="20"><use href="#icon-brain"/></svg>
+                    </span>
+                    <h2>AI 浇水建议</h2>
+                    <button class="btn-secondary btn-sm" id="refreshAdviceBtn" title="手动刷新大模型建议">
+                        <svg class="icon" width="14" height="14"><use href="#icon-refresh"/></svg>
+                        刷新
+                    </button>
+                </div>
+                <div class="advice-body" id="adviceContent">
+                    <div class="loading">正在分析环境数据…</div>
+                </div>
+            </section>
+
+            <!-- 水泵控制 -->
+            <section class="card pump-card" id="pumpCard">
+                <div class="card-header">
+                    <span class="card-icon"><svg class="icon" width="20" height="20"><use href="#icon-droplet"/></svg></span>
+                <h2>水泵控制</h2>
+                    <span class="pump-status" id="pumpStatus">待机中</span>
+                </div>
+                <div class="pump-body">
+                    <div class="pump-info-row">
+                        <span class="pump-info-label">当前指令</span>
+                        <span class="pump-info-val" id="waterCommand">--</span>
+                    </div>
+                    <div class="pump-info-row">
+                        <span class="pump-info-label">运行时长</span>
+                        <span class="pump-info-val" id="pumpDuration">--</span>
+                    </div>
+                    <div class="pump-info-row">
+                        <span class="pump-info-label">触发方式</span>
+                        <span class="pump-info-val" id="pumpTrigger">--</span>
+                    </div>
+                    <div class="pump-actions">
+                        <button class="btn-primary pump-btn" id="manualPumpBtn">
+                            <svg class="icon" width="16" height="16"><use href="#icon-droplet"/></svg>
+                            手动浇水
+                        </button>
+                        <div class="pump-duration-select">
+                            <select id="manualPumpDuration" class="form-select">
+                                <option value="3">3 秒</option>
+                                <option value="5" selected>5 秒</option>
+                                <option value="10">10 秒</option>
+                                <option value="15">15 秒</option>
+                                <option value="20">20 秒</option>
+                            </select>
+                        </div>
+                    </div>
+                    <p class="pump-hint">💡大模型给出浇水建议后会自动开启水泵，也可手动控制</p>
+                </div>
+            </section>
+
+            <!-- 浇水历史 -->
+            <section class="card watering-card" id="wateringCard">
+                <div class="card-header">
+                    <span class="card-icon"><svg class="icon" width="20" height="20"><use href="#icon-droplet"/></svg></span>
+                    <h2>浇水历史</h2>
+                    <button class="btn-secondary btn-sm" id="clearWateringLogsBtn">
+                        <svg class="icon" width="14" height="14"><use href="#icon-x"/></svg>
+                        清空记录
+                    </button>
+                </div>
+                <div class="watering-stats" id="wateringStats"></div>
+                <div class="watering-list" id="wateringContent"></div>
+            </section>
+
+            <!-- 快速操作 -->
+            <div class="quick-actions">
+                <button class="btn-primary" id="refreshBtn">
+                    <svg class="icon refresh-icon" width="16" height="16"><use href="#icon-refresh"/></svg>
+                    刷新数据
+                </button>
+                <button class="btn-secondary btn-mock-dry" id="mockDryBtn">🔥 模拟干燥</button>
+                <button class="btn-secondary btn-mock-wet" id="mockWetBtn">💧 模拟湿润</button>
+            </div>
+
+            <!-- 高级功能（多盆/设备/摄像头预留区） -->
+            <section class="card advanced-card" id="advancedCard">
+                <div class="card-header">
+                    <span class="card-icon"><svg class="icon" width="20" height="20"><use href="#icon-layers"/></svg></span>
+                    <h2>高级功能</h2>
+                </div>
+                <div class="advanced-grid">
+                    <div class="advanced-item">
+                        <label class="form-label">当前花盆</label>
+                        <select class="form-select" id="potSelector">
+                            <option value="1">花盆 1</option>
+                            <option value="2">花盆 2</option>
+                            <option value="3">花盆 3</option>
+                            <option value="4">花盆 4</option>
+                        </select>
+                    </div>
+                    <div class="advanced-item">
+                        <button class="btn-secondary" id="loadAllPotsBtn" style="width:100%;">查看所有花盆</button>
+                    </div>
+                    <div class="advanced-item">
+                        <button class="btn-secondary" id="loadImagesBtn" style="width:100%;">摄像头相册</button>
+                    </div>
+                    <div class="advanced-item">
+                        <button class="btn-secondary" id="loadDevicesBtn" style="width:100%;">设备管理</button>
+                    </div>
+                </div>
+                <div id="advancedContent" style="margin-top:16px;display:none;">
+                    <div class="advanced-placeholder" id="advancedPlaceholder">点击上方按钮加载内容</div>
+                </div>
+            </section>
+
+            <footer class="footer">
+                <p>植管 · 基于边缘感知与云端大模型的智能浇水决策</p>
+            </footer>
+        </div>
+
+        <!-- ========== VIEW: Config (配置页) ========== -->
+        <div class="view hidden" id="viewConfig">
+            <header class="view-header">
+                <button class="back-btn" id="backFromConfig">
+                    <svg class="icon" width="20" height="20"><use href="#icon-arrow-left"/></svg>
+                </button>
+                <h1>配置</h1>
+                <div style="width:40px"></div>
+            </header>
+
+            <!-- 植物选择 -->
+            <section class="card plant-card" id="plantSection">
+                <div class="card-header">
+                    <span class="card-icon"><svg class="icon" width="20" height="20"><use href="#icon-plant"/></svg></span>
+                    <h2>植物选择</h2>
+                </div>
+                <div class="plant-search-area" id="plantSearchWrap">
+                    <div class="search-box">
+                        <svg class="icon search-icon" width="18" height="18"><use href="#icon-search"/></svg>
+                        <input type="text" id="plantInput" placeholder="搜索植物…" autocomplete="off">
+                        <button class="clear-btn" id="clearSearch" style="display:none" aria-label="清空">
+                            <svg class="icon" width="16" height="16"><use href="#icon-x"/></svg>
+                        </button>
+                    </div>
+                    <div class="category-chips" id="categoryTags">
+                        <button class="chip active" data-cat="">全部</button>
+                    </div>
+                    <div class="dropdown" id="searchDropdown" style="display:none"></div>
+                </div>
+                <div class="plant-profile" id="plantInfoCard" style="display:none">
+                    <div class="plant-profile-main">
+                        <div class="plant-avatar-large" id="plantAvatar"></div>
+                        <div class="plant-profile-info">
+                            <div class="plant-name" id="plantInfoName">--</div>
+                            <div class="plant-tags" id="plantInfoTags">
+                                <span class="tag" id="plantInfoCategory">--</span>
+                                <span class="tag" id="plantInfoWater">--</span>
+                                <span class="tag" id="plantInfoDiff">--</span>
+                            </div>
+                            <p class="plant-desc" id="plantInfoDesc">--</p>
+                        </div>
+                    </div>
+                    <button class="change-plant-btn" id="changePlantBtn">更换植物</button>
+                </div>
+                <div class="quick-plants" id="quickSection">
+                    <span class="section-label">热门推荐</span>
+                    <div class="chip-group" id="quickTags">
+                        <button class="chip" data-plant="绿萝">绿萝</button>
+                        <button class="chip" data-plant="多肉">多肉</button>
+                        <button class="chip" data-plant="吊兰">吊兰</button>
+                        <button class="chip" data-plant="薄荷">薄荷</button>
+                        <button class="chip" data-plant="虎皮兰">虎皮兰</button>
+                        <button class="chip" data-plant="月季">月季</button>
+                    </div>
+                </div>
+            </section>
+
+
+            <!-- 设备运行模式 -->
+            <section class="card mode-card">
+                <div class="mode-header">
+                    <span class="section-label">设备运行模式</span>
+                    <div class="mode-toggle" id="runModeToggle">
+                        <button class="mode-btn active" data-run-mode="interval">间隔唤醒</button>
+                        <button class="mode-btn" data-run-mode="continuous">实时上报</button>
+                    </div>
+                </div>
+                <p class="mode-desc" id="runModeDesc">ESP32 每 2 小时自动唤醒并上报一次数据，适合长期部署省电</p>
+            </section>
+
+            <!-- LLM 配置 -->
+            <section class="card llm-card">
+                <div class="card-header">
+                    <span class="card-icon"><svg class="icon" width="20" height="20"><use href="#icon-cpu"/></svg></span>
+                    <h2>大模型配置</h2>
+                </div>
+                <div class="llm-body" id="llmConfigForm">
+                    <div class="form-group">
+                        <label>服务商</label>
+                        <div class="select-wrapper">
+                            <select id="llmProvider" class="form-select">
+                                <option value="qwen">通义千问（阿里）</option>
+                                <option value="deepseek">DeepSeek</option>
+                                <option value="kimi">Kimi（月之暗面）</option>
+                                <option value="baidu">百度千帆</option>
+                                <option value="openai">OpenAI</option>
+                                <option value="doubao">火山引擎（豆包）</option>
+                                <option value="custom" selected>自定义</option>
+                            </select>
+                            <svg class="icon chevron" width="16" height="16"><use href="#icon-chevron-down"/></svg>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label>API Key</label>
+                        <div class="input-password">
+                            <input type="password" id="llmApiKey" class="form-input" placeholder="输入你的 API Key" autocomplete="off">
+                            <button class="toggle-visible" id="toggleApiKey" type="button" aria-label="切换可见">
+                                <svg class="icon" width="18" height="18"><use href="#icon-eye"/></svg>
+                            </button>
+                        </div>
+                        <div class="input-hint" id="apiKeyHint">未配置</div>
+                    </div>
+                    <div class="form-group">
+                        <label>Base URL</label>
+                        <input type="text" id="llmBaseUrl" class="form-input" placeholder="https://…">
+                    </div>
+                    <div class="form-group">
+                        <label>模型名称</label>
+                        <input type="text" id="llmModel" class="form-input" placeholder="qwen-turbo / deepseek-chat / …">
+                    </div>
+                    <button class="btn-primary full-width" id="saveLlmBtn">
+                        <svg class="icon" width="16" height="16"><use href="#icon-check"/></svg>
+                        保存配置
+                    </button>
+                    <div class="form-status" id="llmStatus"></div>
+                </div>
+            </section>
+        </div>
+
+        <!-- ========== VIEW: Sensors (传感器详情) ========== -->
+        <div class="view hidden" id="viewSensors">
+            <header class="view-header">
+                <button class="back-btn" id="backFromSensors">
+                    <svg class="icon" width="20" height="20"><use href="#icon-arrow-left"/></svg>
+                </button>
+                <h1>传感器详情</h1>
+                <div style="width:40px"></div>
+            </header>
+
+            <!-- 实时数据 -->
+            <section class="card metrics-card card-accent-soil">
+                <div class="card-header">
+                    <span class="card-icon"><svg class="icon" width="20" height="20"><use href="#icon-sliders"/></svg></span>
+                    <h2>环境监测</h2>
+                    <span class="update-time" id="updateTime">--</span>
+                </div>
+                <div class="metrics" id="metrics">
+                    <div class="metric-item" data-metric="soil">
+                        <div class="metric-glyph"><svg class="icon" width="24" height="24"><use href="#icon-droplet"/></svg></div>
+                        <div class="metric-value-large" id="soilMoisture">--</div>
+                        <div class="metric-label">土壤湿度</div>
+                        <div class="metric-unit">%</div>
+                        <div class="metric-progress"><div class="metric-progress-fill" id="soilProgress" style="width:0%"></div></div>
+                    </div>
+                    <div class="metric-item" data-metric="temp">
+                        <div class="metric-glyph"><svg class="icon" width="24" height="24"><use href="#icon-thermometer"/></svg></div>
+                        <div class="metric-value-large" id="temperature">--</div>
+                        <div class="metric-label">温度</div>
+                        <div class="metric-unit">°C</div>
+                        <div class="metric-progress"><div class="metric-progress-fill" id="tempProgress" style="width:0%"></div></div>
+                    </div>
+                    <div class="metric-item" data-metric="humid">
+                        <div class="metric-glyph"><svg class="icon" width="24" height="24"><use href="#icon-wind"/></svg></div>
+                        <div class="metric-value-large" id="humidity">--</div>
+                        <div class="metric-label">空气湿度</div>
+                        <div class="metric-unit">%</div>
+                        <div class="metric-progress"><div class="metric-progress-fill" id="humidProgress" style="width:0%"></div></div>
+                    </div>
+                    <div class="metric-item" data-metric="light">
+                        <div class="metric-glyph"><svg class="icon" width="24" height="24"><use href="#icon-sun"/></svg></div>
+                        <div class="metric-value-large" id="light">--</div>
+                        <div class="metric-label">光照强度</div>
+                        <div class="metric-unit">lux</div>
+                        <div class="metric-progress"><div class="metric-progress-fill" id="lightProgress" style="width:0%"></div></div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 融合指标 -->
+            <section class="card fusion-card card-accent-fusion">
+                <div class="card-header">
+                    <span class="card-icon"><svg class="icon" width="20" height="20"><use href="#icon-chart"/></svg></span>
+                    <h2>融合决策</h2>
+                </div>
+                <div class="fusion-layout">
+                    <div class="pwdi-ring-container">
+                        <div class="pwdi-ring-glow"></div>
+                        <svg class="progress-ring" viewBox="0 0 140 140">
+                            <defs>
+                                <linearGradient id="pwdiGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                                    <stop offset="0%" style="stop-color:var(--accent-secondary);stop-opacity:1" />
+                                    <stop offset="100%" style="stop-color:var(--accent-primary);stop-opacity:1" />
+                                </linearGradient>
+                            </defs>
+                            <circle class="ring-track" cx="70" cy="70" r="60"/>
+                            <circle class="ring-fill" id="pwdiRing" cx="70" cy="70" r="60" stroke="url(#pwdiGradient)" stroke-dasharray="377" stroke-dashoffset="377"/>
+                        </svg>
+                        <div class="ring-center">
+                            <div class="ring-value" id="pwdi">--</div>
+                            <div class="ring-label">PWDI</div>
+                        </div>
+                    </div>
+                    <div class="fusion-grid" id="fusionMetrics">
+                        <div class="fusion-cell"><span class="fusion-label">蒸散发 ET₀</span><span class="fusion-value" id="et0">--</span><span class="fusion-unit">mm/天</span></div>
+                        <div class="fusion-cell"><span class="fusion-label">水汽压差 VPD</span><span class="fusion-value" id="vpd">--</span><span class="fusion-unit">kPa</span></div>
+                        <div class="fusion-cell full-width"><span class="fusion-label">紧迫等级</span><span class="fusion-value" id="urgency">--</span></div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 趋势图 -->
+            <section class="card chart-card card-accent-soil">
+                <div class="card-header">
+                    <span class="card-icon"><svg class="icon" width="20" height="20"><use href="#icon-chart"/></svg></span>
+                    <h2 id="trendChartTitle">24小时趋势</h2>
+                    <button class="btn-secondary btn-sm" id="refreshChartBtn" title="刷新图表数据">
+                        <svg class="icon" width="14" height="14"><use href="#icon-refresh"/></svg>
+                        刷新
+                    </button>
+                </div>
+                <div class="chart-container"><canvas id="trendChart"></canvas></div>
+                <div class="chart-footer" id="dryRate">干燥速率：-- %/天</div>
+            </section>
+
+            <!-- 天气 -->
+            <section class="card weather-card card-accent-temp">
+                <div class="card-header">
+                    <span class="card-icon"><svg class="icon" width="20" height="20"><use href="#icon-cloud"/></svg></span>
+                    <h2>天气预报</h2>
+                </div>
+                <div class="weather-list" id="weatherList"><div class="loading">加载中…</div></div>
+            </section>
+
+
+            <!-- 多盆概览 -->
+            <section class="card pots-overview-card" id="potsOverviewCard">
+                <div class="card-header">
+                    <span class="card-icon"><svg class="icon" width="20" height="20"><use href="#icon-layers"/></svg></span>
+                    <h2>多盆概览</h2>
+                    <button class="btn-secondary btn-sm" id="refreshPotsBtn">刷新</button>
+                </div>
+                <div class="pots-list" id="potsList"><div class="loading">加载中…</div></div>
+            </section>
+
+            <!-- 摄像头相册 -->
+            <section class="card gallery-card" id="galleryCard">
+                <div class="card-header">
+                    <span class="card-icon"><svg class="icon" width="20" height="20"><use href="#icon-camera"/></svg></span>
+                    <h2>摄像头相册</h2>
+                    <button class="btn-secondary btn-sm" id="refreshGalleryBtn">刷新</button>
+                </div>
+                <div class="gallery-grid" id="galleryGrid"><div class="loading">加载中…</div></div>
+            </section>
+
+            <!-- 设备信息 -->
+            <section class="card device-card card-accent-device">
+                <div class="card-header">
+                    <span class="card-icon"><svg class="icon" width="20" height="20"><use href="#icon-cpu"/></svg></span>
+                    <h2>设备状态</h2>
+                </div>
+                <div class="device-grid">
+                    <div class="device-cell">
+                        <div class="device-icon"><svg class="icon" width="20" height="20"><use href="#icon-zap"/></svg></div>
+                        <div class="device-data"><span class="device-value"><span class="status-badge" id="ledStatus">--</span></span><span class="device-label">LED</span></div>
+                    </div>
+                    <div class="device-cell">
+                        <div class="device-icon"><svg class="icon" width="20" height="20"><use href="#icon-sun"/></svg></div>
+                        <div class="device-data"><span class="device-value" id="lightStatus">--</span><span class="device-label">补光灯</span></div>
+                    </div>
+                    <div class="device-cell">
+                        <div class="device-icon"><svg class="icon" width="20" height="20"><use href="#icon-move"/></svg></div>
+                        <div class="device-data"><span class="device-value" id="shadeStatus">--</span><span class="device-label">遮光板</span></div>
+                    </div>
+                    <div class="device-cell full-width">
+                        <div class="device-icon"><svg class="icon" width="20" height="20"><use href="#icon-refresh"/></svg></div>
+                        <div class="device-data"><span class="device-value" id="lastSeen">--</span><span class="device-label">上次通信</span></div>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- ========== Bottom Navigation ========== -->
+        <nav class="bottom-nav" id="bottomNav">
+            <button class="nav-item active" data-view="Dashboard">
+                <svg class="icon" width="22" height="22"><use href="#icon-home"/></svg>
+                <span>首页</span>
+            </button>
+            <button class="nav-item" data-view="Config">
+                <svg class="icon" width="22" height="22"><use href="#icon-settings"/></svg>
+                <span>配置</span>
+            </button>
+            <button class="nav-item" data-view="Sensors">
+                <svg class="icon" width="22" height="22"><use href="#icon-sliders"/></svg>
+                <span>传感器</span>
+            </button>
+        </nav>
+    </div>
+
+    <!-- SVG Sprite -->
+    <svg style="display:none">
+        <defs>
+            <symbol id="icon-droplet" viewBox="0 0 24 24"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0L12 2.69z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+            <symbol id="icon-thermometer" viewBox="0 0 24 24"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+            <symbol id="icon-wind" viewBox="0 0 24 24"><path d="M9.59 4.59A2 2 0 1 1 11 8H2m10.59 11.41A2 2 0 1 0 14 16H2m15.73-8.27A2.5 2.5 0 1 1 19.5 12H2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+            <symbol id="icon-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 1v2m0 18v2M4.22 4.22l1.42 1.42m12.72 12.72l1.42 1.42M1 12h2m18 0h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+            <symbol id="icon-moon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+            <symbol id="icon-plant" viewBox="0 0 24 24"><path d="M12 22v-8m0 0c0-4.97 4.03-9 9-9-4.97 0-9 4.03-9 9zm0 0c0-4.97-4.03-9-9-9 4.97 0 9 4.03 9 9z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+            <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M21 21l-4.35-4.35" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+            <symbol id="icon-x" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+            <symbol id="icon-refresh" viewBox="0 0 24 24"><path d="M23 4v6h-6M1 20v-6h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+            <symbol id="icon-chart" viewBox="0 0 24 24"><path d="M18 20V10m-6 10V4M6 20v-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+            <symbol id="icon-cloud" viewBox="0 0 24 24"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+            <symbol id="icon-cpu" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2" ry="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 9h6v6H9z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 1v3m6-3v3M9 20v3m6-3v3m5-9h3m-3 6h3M1 12h3m-3 6h3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+            <symbol id="icon-zap" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+            <symbol id="icon-battery" viewBox="0 0 24 24"><rect x="1" y="6" width="18" height="12" rx="2" ry="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M23 13v-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+            <symbol id="icon-eye" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+            <symbol id="icon-eye-off" viewBox="0 0 24 24"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94m3.58-3.05A10.07 10.07 0 0 1 12 4c7 0 11 8 11 8a18.45 18.45 0 0 1-2.67 3.74" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M1 1l22 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+            <symbol id="icon-check" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+            <symbol id="icon-brain" viewBox="0 0 24 24"><path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.96.44 2.5 2.5 0 0 1-2.96-3.08 3 3 0 0 1-.34-5.58 2.5 2.5 0 0 1 1.32-4.24 2.5 2.5 0 0 1 1.98-3A2.5 2.5 0 0 1 9.5 2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.96.44 2.5 2.5 0 0 0 2.96-3.08 3 3 0 0 0 .34-5.58 2.5 2.5 0 0 0-1.32-4.24 2.5 2.5 0 0 0-1.98-3A2.5 2.5 0 0 0 14.5 2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+            <symbol id="icon-sliders" viewBox="0 0 24 24"><path d="M4 21v-7m0-4V3m8 18v-9m0-4V3m8 18v-5m0-4V3M1 14h6m2-6h6m2 8h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+            <symbol id="icon-chevron-down" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+            <symbol id="icon-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+            <symbol id="icon-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+            <symbol id="icon-home" viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><polyline points="9 22 9 12 15 12 15 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+            <symbol id="icon-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+        </defs>
+    </svg>
+
+    <script src="{{ url_for('static', filename='js/app.js') }}?v=2"></script>
+</body>
+</html>
